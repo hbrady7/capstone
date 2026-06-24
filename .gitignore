@@ -1,6 +1,8 @@
 # ── Confidential client data — NEVER commit ──────────────────────────────
-store/          # the persistent paste-driven store (oro_store.json)
-data/           # legacy CSV drop (v1); retained ignored for back-compat
+# (no inline comments — gitignore treats them as part of the pattern)
+# store/ = the persistent paste-driven store; data/ = legacy v1 CSV drop
+store/
+data/
 reference/
 
 # ── Intermediate + final artifacts (local only by default) ────────────────
