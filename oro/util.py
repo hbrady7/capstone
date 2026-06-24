@@ -60,6 +60,22 @@ def code_type(code: str) -> str:
     return "HCPCS" if _HCPCS_RE.match(c) else "CPT"
 
 
+_ENTITY_PREFIX_RE = re.compile(r"^(?:system|sys|site)[\s_\-]*([A-Za-z0-9]{1,3})$", re.I)
+
+
+def normalize_entity(name: str) -> str:
+    """Unify entity labels so 'SystemA', 'System A', 'sys_A', and 'A' collapse to
+    'A'. Longer/real names (facilities like 'North Campus') are left intact apart
+    from whitespace trimming."""
+    n = str(name).strip()
+    m = _ENTITY_PREFIX_RE.match(n)
+    if m:
+        return m.group(1).upper()
+    if len(n) <= 3:                # bare short codes → uppercase ('a' → 'A')
+        return n.upper()
+    return n
+
+
 _BLANK_TOKENS = {"", "—", "-", "–", "n/a", "na", "null", "none", "."}
 
 
