@@ -1,0 +1,28 @@
+# ── Confidential client data — NEVER commit ──────────────────────────────
+data/
+reference/
+
+# ── Intermediate + final artifacts (local only by default) ────────────────
+build/
+output/
+*.parquet
+
+# ── Licensed descriptor files (AMA CPT long descriptors, etc.) ────────────
+# Belt-and-suspenders: reference/ is already ignored, but make intent explicit.
+*cpt_long*
+*ama*
+reference/*licensed*
+
+# ── Python ────────────────────────────────────────────────────────────────
+.venv/
+venv/
+__pycache__/
+*.pyc
+.python-version
+.ipynb_checkpoints/
+
+# ── OS / editor ───────────────────────────────────────────────────────────
+.DS_Store
+.idea/
+.vscode/
+*.swp
