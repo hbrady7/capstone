@@ -96,6 +96,18 @@ def show_status(store: Store) -> None:
             print(f"    {cyan(code)}: {yellow('; '.join(b))}")
     if not any_block:
         print(green("    none — every held code is analysis-ready."))
+
+    # condensed top recommendations (full ranking via `next`)
+    try:
+        from .nextstep import condensed_next
+        top = condensed_next(store, top=2)
+        if top:
+            print()
+            print(bold("  do next (top picks — run 'next' for the full ranking):"))
+            for i, t in enumerate(top, 1):
+                print(f"    {i}. {green(t)}")
+    except Exception:
+        pass
     print(dim("  → run 'next' for the ranked, highest-impact paste recommendations."))
     print(bold("═════════════════════════════════════════════════════════════════"))
     print()
