@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from . import config
 from .store import Store
+from .serviceline import service_line_of, codes_by_service_line, service_mix_coverage
 from .util import bold, dim, green, yellow, red, cyan
 
 
@@ -23,7 +24,7 @@ def _blockers(store: Store, code: str) -> list[str]:
     """Condensed per-code blockers (the rich version lives in `next`)."""
     out = []
     refs = store.reference_for(code)
-    sl = store.service_line(code)
+    sl = service_line_of(store, code)
     systems = store.observed_entities(code, "charge_quantity")
     if not systems:
         out.append("no charge_quantity entered")
@@ -65,12 +66,25 @@ def show_status(store: Store) -> None:
     print(bold(f"  {'code':<8}{'SL':<14}{'systems':<9}{'metrics':<24}{'reference'}"))
     print(dim("  " + "─" * 75))
     for code in codes:
-        sl = store.service_line(code) or dim("—")
+        sl_raw = service_line_of(store, code)
+        sl = dim("—") if sl_raw == "UNSPECIFIED" else sl_raw
         nsys = len(store.observed_entities(code, "charge_quantity"))
         metrics = ",".join(m.replace("charge_", "").replace("_", "")[:6]
                            for m in store.metrics_for(code)) or dim("—")
         refs = _ref_summary(store.reference_for(code))
         print(f"  {cyan(code):<17}{str(sl):<14}{nsys:<9}{metrics:<24}{refs}")
+
+    # service-mix coverage per service line (which systems perform the family)
+    grouped = codes_by_service_line(store)
+    sl_present = [sl for sl in config.SERVICE_LINES if sl in grouped]
+    if sl_present:
+        print()
+        print(bold("  service-mix coverage (systems performing each line):"))
+        for sl in sl_present:
+            cov = service_mix_coverage(store, sl)
+            yes = [e for e, v in cov.items() if v]
+            print(f"    {sl:<14} {green(str(len(yes)))}/{len(cov)} "
+                  f"{dim('(' + ', '.join(yes) + ')') if yes else dim('(none yet)')}")
 
     print()
     print(bold("  blockers (what each code still needs):"))

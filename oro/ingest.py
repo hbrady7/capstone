@@ -16,6 +16,8 @@ def cmd_add(store: Store, text: str, flags: dict | None = None) -> None:
         log("nothing pasted — aborting add.", "WARN")
         return
     p = parse_block(text, metric_hint=flags.get("metric"), grain_hint=flags.get("grain"))
+    if flags.get("service_line") or flags.get("sl"):
+        p.service_line = flags.get("service_line") or flags.get("sl")
     if not p.cells:
         log("could not extract any code rows from that block.", "WARN")
         for a in p.anomalies:
