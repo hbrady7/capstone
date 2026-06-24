@@ -26,6 +26,12 @@ import json
 import os
 import math
 
+try:  # optional: load ANTHROPIC_API_KEY from a gitignored .env at repo root
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
 import config
 from schema import RECORD_TEMPLATE, validate_record
 from utils import log, read_parquet_if_exists
