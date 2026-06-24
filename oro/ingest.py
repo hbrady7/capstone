@@ -165,3 +165,71 @@ def cmd_add_ref(store: Store, text: str) -> None:
 def _report_ref(code, kind, action, detail):
     print(f"  {green('✓')} {kind} for {cyan(code)} {dim('(' + action + ')')}: {detail}  "
           f"{dim('[manual, ' + today() + ']')}")
+
+
+# ── import-refs: load simple CSVs dropped in reference/ (optional file path) ───
+def cmd_import_refs(store: Store) -> None:
+    """Merge simple reference CSVs from reference/ into the store, if present.
+    Recognized (by filename prefix): addendum_b.csv (code,si,rate[,apc,descriptor]),
+    ncci_aoc.csv (addon,primary[,type]), ncci_mue.csv (code,max_units). add-ref
+    remains the primary grounding path; this just prefers files when they exist."""
+    import csv as _csv
+    if not config.REFERENCE.exists():
+        log("no reference/ directory — nothing to import (use add-ref to transcribe).", "WARN")
+        return
+    found = 0
+
+    def _cols(row):
+        return {k.strip().lower(): (v.strip() if isinstance(v, str) else v) for k, v in row.items()}
+
+    for f in sorted(config.REFERENCE.glob("*")):
+        name = f.name.lower()
+        if f.suffix.lower() not in (".csv", ".tsv", ".txt"):
+            continue
+        src = f"{'addendum_b' if name.startswith('addendum_b') else 'ncci_aoc' if name.startswith('ncci_aoc') else 'ncci_mue' if name.startswith('ncci_mue') else 'external'} (file, {today()})"
+        try:
+            rows = list(_csv.DictReader(open(f, newline="")))
+        except OSError:
+            continue
+        if name.startswith("addendum_b"):
+            for r in rows:
+                c = _cols(r)
+                code = normalize_code(c.get("code") or c.get("hcpcs") or c.get("cpt", ""))
+                if not code:
+                    continue
+                rate = c.get("rate") or c.get("payment_rate")
+                try:
+                    rate = float(str(rate).replace("$", "").replace(",", "")) if rate else None
+                except ValueError:
+                    rate = None
+                store.set_reference(code, "addendum_b", {
+                    "status_indicator": (c.get("si") or c.get("status_indicator") or "").upper() or None,
+                    "apc": c.get("apc"), "rate": rate, "descriptor": c.get("descriptor")}, src)
+                found += 1
+        elif name.startswith("ncci_aoc"):
+            for r in rows:
+                c = _cols(r)
+                addon = normalize_code(c.get("addon") or c.get("add_on_code") or c.get("code", ""))
+                prim = [normalize_code(x) for x in str(c.get("primary") or c.get("primary_code", "")).replace(";", ",").split(",") if x.strip()]
+                if addon and prim:
+                    store.set_reference(addon, "ncci_aoc", {"is_addon": True,
+                                        "primary_codes": prim, "aoc_type": c.get("type")}, src)
+                    found += 1
+        elif name.startswith("ncci_mue"):
+            for r in rows:
+                c = _cols(r)
+                code = normalize_code(c.get("code") or c.get("hcpcs", ""))
+                mue = c.get("max_units") or c.get("mue")
+                try:
+                    mue = int(float(mue)) if mue else None
+                except ValueError:
+                    mue = None
+                if code and mue is not None:
+                    store.set_reference(code, "ncci_mue", {"max_units": mue}, src)
+                    found += 1
+    if found:
+        store.log_entry("import-refs", f"{found} reference rows from reference/")
+        store.save()
+        log(f"imported {found} reference facts from reference/ (source tagged '(file, …)')", "OK")
+    else:
+        log("no recognizable reference CSVs found in reference/.", "WARN")

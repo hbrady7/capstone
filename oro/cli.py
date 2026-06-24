@@ -14,6 +14,7 @@ HELP = f"""{bold('ORO Opportunity Engine v2')} — interactive commands
 
   {cyan('add')}        paste a block of charge data (matrix or labeled); merges into the store
   {cyan('add-ref')}    paste reference facts transcribed from a real source (Addendum B / NCCI / MUE)
+  {cyan('import-refs')} merge simple reference CSVs dropped in reference/ (optional alternative to add-ref)
   {cyan('status')}     dashboard: codes held, systems per code, refs present, what blocks each analysis
   {cyan('next')}       the top 1-3 highest-impact things to paste next, with the unlock each provides
   {cyan('analyze')}    ground facts + compute signals + write JSON records; print a ranked summary
@@ -72,6 +73,9 @@ def _dispatch(cmd, command, rest, flags, store) -> None:
     elif cmd in ("add-ref", "addref"):
         from .ingest import cmd_add_ref
         cmd_add_ref(store, _read_block(rest))
+    elif cmd in ("import-refs", "import-ref"):
+        from .ingest import cmd_import_refs
+        cmd_import_refs(store)
     elif cmd == "analyze":
         from .analyze import cmd_analyze
         cmd_analyze(store)

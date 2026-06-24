@@ -1,112 +1,102 @@
 # ASSUMPTIONS.md
 
-Every threshold, benchmark, denominator choice, and known limitation lives here.
-All of these are **parameters**, centralized in `src/config.py` so a reviewer can
-change one number and re-run. Defaults are listed with their rationale; change them
-deliberately and note the change.
+Every threshold, benchmark, denominator choice, and known limitation. All are
+parameters centralized in `oro/config.py` — change one and re-run. Defaults below
+with rationale.
 
 ---
 
-## 1. Presence floor (Signal A)
-- **`PRESENCE_FLOOR = 10` charges** (per code, per system).
-- A code counts as "present/adopted" in a system only if its **net** charge
-  quantity over the analysis window is **≥ 10**. Below that, 1–2 stray lines do
-  not constitute adoption and the code is treated as absent.
-- Rationale: filters chargemaster noise and one-off mis-codes. Sensitivity should
-  be checked at 5 and 25.
+## 1. Presence floor
+- **`PRESENCE_FLOOR = 10`** charges. A code counts as "present" in a system only at
+  ≥ 10; below that is noise, not adoption. Service-mix likewise requires a sibling
+  ≥ 10.
 
-## 2. Service-mix gate (Signal A)
-- Zero/near-zero volume on a candidate code is an opportunity **only if** the
-  system bills **≥ 1 other code in the same department/family** above the presence
-  floor. Family is defined by shared `dept_code` (primary) and the code's NCCI
-  family / partner set where available.
-- A system that bills **nothing** in the family is judged **not to offer the
-  service** and is **dropped** from that code's opportunity set — not counted as a
-  miss.
+## 2. Observed vs unobserved (data model)
+- A blank / `—` / `n/a` cell in a paste is an **observed zero** — a real absence,
+  the adoption signal. An entity simply **not in a paste** is **unobserved** and is
+  never stored as zero. Signal A fires only on observed-zero (with service-mix);
+  unobserved systems become a `next` recommendation, never a finding.
 
-## 3. Family-imbalance benchmark (Signal B)
-- **`BENCHMARK_PERCENTILE = 75`** — the pooled **75th percentile** of the
-  add-on : primary ratio across all qualifying facilities is the "achievable"
-  benchmark.
-- A system is flagged as leaking when its **primary is present** (above floor) but
-  its add-on : primary ratio is **below `BENCHMARK_PERCENTILE * (1 - MATERIALITY)`**.
-- **`MATERIALITY = 0.25`** — the ratio must sit at least 25% below the benchmark
-  to flag, so trivial gaps don't trigger.
-- Rationale: 75th percentile = a realistically achievable peer level (not the max,
-  which may be an over-coding outlier). Record any change here.
+## 3. Service-mix gate (Signal A)
+- Zero volume is an opportunity only where a **sibling code (same service line)** is
+  billed above the presence floor in that system. No sibling activity → the system
+  doesn't perform the family → dropped, not flagged.
 
-## 4. Unit normalization (both signals)
-- Ratios are computed **only within a unit family**: administration-to-administration
-  (e.g. `96366:96365`), time-to-time, occurrence-to-occurrence.
-- **Drug / J-codes** (HCPCS `J*`, and any code billed in mg/unit increments) are
-  **flagged** and **never** placed in a ratio against a time/occurrence code. They
-  may be reported as volume but are excluded from add-on:primary ratios unless both
-  sides are the same drug-unit family.
-- Quantities are taken as **charge_quantity** (occurrences/units as billed). Where a
-  code's MUE implies a per-day unit cap, MUE is used only as a sanity bound, not to
-  rescale.
+## 4. Family-imbalance benchmark (Signal B)
+- **`BENCHMARK_PERCENTILE = 75`** — pooled 75th percentile of the add-on:primary
+  ratio across systems where the primary is present. A realistically achievable
+  peer level (not the max, which may be an over-coding outlier).
+- **`MATERIALITY = 0.25`** — flag only when a system's ratio is ≥ 25% below the
+  benchmark, so trivial gaps don't trigger.
 
-## 5. Denominators (Phase 3) — built from the data, not from visit counts
-We have no visit counts, so encounter denominators are constructed from anchor
-codes that appear on essentially every encounter:
+## 5. Unit normalization
+- Ratios only within a unit family and only on **`charge_quantity`**. **Drug /
+  J-codes** (and `Q####` supply codes) are flagged and never ratioed against
+  time/occurrence codes.
 
-| service line | denominator anchor | note |
+## 6. Signal strength (0–100)
+- **Signal B:** volume-weighted mean percent shortfall below benchmark,
+  `(p75 − ratio)/p75`, weighted by primary volume. **Signal A:** fraction of
+  service-performing systems where the code is an observed gap, scaled by peer
+  volume. A code's strength is the max of its two components. Ranking by strength is
+  defensible; "below p75" alone is not.
+
+## 7. Coefficient of variation
+- `std/mean` of the metric across observed systems. High CV with a high ceiling =
+  structural leakage (some capture, some don't) — the productizable pattern.
+
+## 8. Evidence sufficiency (0–100), separate from confidence
+- 40 pts: systems entered (capped at 6). 25: reference grounded (SI present). 20:
+  primary present (add-ons) or siblings present (non-add-ons). 15: denominator
+  available. Reflects **how much we know**, distinct from how strong the pattern is
+  — this structurally honors "six systems is still six."
+
+## 9. Portability
+- `(# systems showing the pattern) / (# systems entered)`. Always read alongside
+  evidence sufficiency: "2/2" ≠ "6/6".
+
+## 10. Denominators (built from data)
+| line | anchor | note |
 |---|---|---|
-| **ED** | sum of E/M `99281`–`99285` per facility ≈ ED visits | strong anchor |
-| **Observation** | `G0378` units per facility ≈ observation hours | strong anchor |
-| **Oncology** | initial admin codes (`96413`, `96365`, …) per facility ≈ treatment encounters | reasonable anchor |
-| **Women's Health** | **defined basket** of anchor codes and/or revenue-code volume | **weaker, assumption-laden** — flagged |
+| ED | 99281–99285 | strong |
+| Observation | G0378 | strong |
+| Oncology | 96413/96365/96409/96416 | reasonable |
+| **Women's Health** | basket (76801/76805/76811/76815/59400/59510/76817/59025) | **WEAK — directional only** |
+- Utilization = `code_qty / denominator`. Never use a capture-prone anchor.
 
-- **Women's Health denominator is explicitly the weakest.** No single universal
-  anchor exists; the basket is a proxy and all WH utilization rates inherit that
-  uncertainty. Treat WH sizing as directional only.
-- **Do not** use a denominator anchor that is itself capture-prone. Anchors above
-  are high-frequency, structurally-billed codes for that reason.
-- Utilization rate = `candidate_qty / denominator * 1000` at **facility** level.
+## 11. Indicative sizing band
+- low / expected / high = bring under-performers to **median / p75 / max** peer
+  utilization, each `(target − facility) × denominator × OPPS rate`. Blocked (and
+  said so) if the rate or denominator is missing. **Always labeled "indicative,
+  pending claim-level validation."** Charge data ≠ adjudicated claims.
 
-## 6. Negatives (Phase 1)
-- Negative `charge_quantity` / `charge_amount` lines are **credits / rebills /
-  reversals**. They are **netted** against matching positive volume at the
-  (facility × code × month) grain before any signal is computed.
-- Count and net dollar/quantity effect are reported in the data-quality report.
-  Negatives are never silently dropped and never allowed to inflate/deflate volume.
+## 12. Three-lights validation
+- **data-pattern:** signal strength ≥ `DATA_PATTERN_LIGHT_MIN_STRENGTH = 40` and
+  ≥ 2 systems show it. **payability:** grounded SI is separately payable or
+  conditional. **external-corroboration:** an `external` (OIG/CERT) ref entered.
 
-## 7. Outpatient filter (Phase 1)
-- Primary analysis is **outpatient only** (the project is outpatient ARR).
-  `patient_type` is mapped to OP/IP; only OP lines feed the signals.
-- Any code with a **surprising IP/OP split** is surfaced as a mapping flag, not
-  silently filtered.
+## 13. Conditional packaging
+- SI in {Q1, Q2, Q3} → pays separately only under stated conditions; surfaced
+  explicitly and flagged for verification, never assumed payable.
 
-## 8. Completion factor (post date ≠ service date)
-- `post_month` is a **post** date, not a service date. The most recent **1–3
-  months** are systematically incomplete.
-- **`INCOMPLETE_TRAILING_MONTHS = 3`** — the trailing 3 months are flagged and
-  **excluded from any annualization**. Sizing annualizes only the stable window.
-- No naive ×12 on a partial month, ever.
+## 14. Negatives & completion factor
+- Negative values are credits/rebills — netted and flagged, never silently
+  absorbed. If monthly data is entered, the most recent
+  `INCOMPLETE_TRAILING_MONTHS = 3` are systematically incomplete (post ≠ service
+  date) and must not be annualized naively.
 
-## 9. Sizing (both signals)
-- `opportunity = (benchmark_rate − facility_rate) × facility_denominator × payment_rate`
-  where `payment_rate` comes from Addendum B (or is flagged MISSING_REFERENCE).
-- Aggregated across under-performing facilities for a line-of-business figure.
-- **Every dollar figure is labeled "indicative, pending claim-level validation."**
-  These are charge-data estimates, not adjudicated-claim estimates.
+## 15. Entity normalization
+- `SystemA`, `System A`, `sys_A`, and `A` collapse to `A`; longer real names
+  (facilities) are preserved. Prevents the same system being double-counted.
 
-## 10. Portability score
-- `portability = (# of the 6 systems showing the pattern) / 6`.
-- 6/6 = structural and strong; 1/6 = likely a quirk. **Six systems is a real
-  cross-section but still six** — a 6/6 pattern is strong evidence, not proof.
+## 16. Provenance / no fabrication
+- Every reimbursement fact carries a `source` — a reference kind with optional
+  `(manual, <date>)` provenance, or `MISSING`/`UNKNOWN`. The reasoning layer never
+  supplies a fact.
 
-## 11. Provenance / no fabrication
-- Status indicator, payment rate, descriptor, add-on relationship, MUE → **only**
-  from a loaded reference file, tagged with `source`. If absent →
-  `source: "MISSING_REFERENCE"`, `needs_verification: true`, labeled judgment.
-- Conditionally-packaged status indicators (**Q1/Q2/Q3**) are surfaced with their
-  condition; separate payment is never assumed for them.
-
-## 12. Known limitations
-- Charge data ≠ claims data: charges may be billed but denied/bundled at
-  adjudication. All findings are pre-claim signals.
-- Service-line mapping depends on client-specific `dept_code` meanings and
-  **requires human review** (`output/service_line_map.csv`).
-- Women's Health denominator (see §5) is the weakest link.
-- Add-on:primary logic depends on the NCCI AOC file being present and current.
+## 17. Known limitations
+- Charge data are pre-claim signals; may be denied/bundled at adjudication.
+- Service-line tagging depends on client code meanings — review it.
+- Women's Health denominator (§10) is the weakest link.
+- Signal B depends on the NCCI add-on relationship being entered.
+- N systems is a real cross-section but still N — phrase findings accordingly.

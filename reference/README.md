@@ -1,29 +1,40 @@
-# `reference/` — CMS ground-truth files (gitignored)
+# `reference/` — CMS ground-truth (gitignored)
 
-The payability spine. Every reimbursement **fact** the engine emits is read from a
-file here and tagged with its source. **Nothing in this folder except this README
-is committed** — CMS files are bulky and the CPT long-descriptor file is
-AMA-licensed.
+The payability spine. Every reimbursement **fact** the engine emits is grounded
+here and tagged with its source. **Nothing in this folder except this README is
+committed.**
 
-The loader accepts `.csv`, `.xlsx`, `.xls`, or `.txt` for each; it matches by
-filename prefix (e.g. any file starting `addendum_b`).
+## Two ways to ground a fact
 
-| file (prefix) | what it provides | where to get it |
-|---|---|---|
-| `addendum_b.*` | per-code **status indicator (SI)**, **APC**, **payment rate**, short descriptor | CMS → "Addendum A and Addendum B Updates," **most recent quarter** |
-| `ncci_aoc.*` | each **add-on code → allowed primary code(s)** + AOC type (Signal B partner map) | CMS → NCCI Add-On Code Edits |
-| `ncci_mue.*` | **max units per code per day** (outpatient-hospital file) | CMS → NCCI MUE (Outpatient Hospital Services) |
-| `hcpcs_descriptors.*` | **HCPCS Level II** long descriptors (free) | CMS → HCPCS Quarterly Update / Annual Alpha-Numeric file |
-| `oig_workplan.*` *(optional)* | corroboration only — known audit targets | OIG Work Plan |
-| `cert_report.*` *(optional)* | corroboration only — improper-payment targets | CMS CERT report |
+1. **`add-ref` (primary).** Transcribe a real row by hand in the REPL:
+   ```
+   ref: addendum_b
+   code: 96361
+   status_indicator: S
+   apc: 5694
+   rate: 28.34
+   ```
+   ```
+   ref: ncci_aoc
+   addon: 96361
+   primary: 96360
+   type: 1
+   ```
+   Stored with provenance `addendum_b (manual, <date>)`.
+
+2. **`import-refs` (files).** Drop simple CSVs here and run `python oro.py import-refs`:
+   | file (prefix) | columns it reads | source |
+   |---|---|---|
+   | `addendum_b.csv` | `code, si, rate[, apc, descriptor]` | CMS Addendum B (latest quarter) |
+   | `ncci_aoc.csv` | `addon, primary[, type]` | CMS NCCI Add-On Code Edits |
+   | `ncci_mue.csv` | `code, max_units` | CMS NCCI MUE (outpatient hospital) |
+   Stored with provenance `addendum_b (file, <date>)`.
 
 ## AMA / licensed CPT descriptors
-For full **CPT Level I** long descriptors you must place an **AMA-licensed** file
-here (e.g. `cpt_long_licensed.csv`). It is `.gitignore`d and **must never be
-committed or reproduced**. Without it, the engine relies on the Addendum B short
-descriptor and notes the limitation.
+Full CPT Level I long descriptors require an AMA-licensed file — it is `.gitignore`d
+and **must never be committed**. Without it, rely on the Addendum B short
+descriptor and note the limitation.
 
-## If a file is missing
-The engine still runs. Facts that needed the missing file are emitted with
-`source: "MISSING_REFERENCE"` and `needs_verification: true`, and the QA report
-lists exactly what was unavailable.
+## If a fact is missing
+The engine still runs; that fact is `UNKNOWN` / `MISSING` and `needs_verification`,
+and `next` recommends transcribing it. The reasoning layer never fills it.
